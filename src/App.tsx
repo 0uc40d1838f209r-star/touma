@@ -592,6 +592,7 @@ function MainScreen() {
           route={route}
           onRemove={(id) => setRoute((prev) => prev.filter((x) => x !== id))}
           onClear={() => setRoute([])}
+          onReorder={setRoute}
           onClose={() => setShowRoute(false)}
           onSelect={(id) => {
             setShowRoute(false);
