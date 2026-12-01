@@ -4,6 +4,14 @@ import L from "leaflet";
 import Supercluster from "supercluster";
 import type { Facility, FacilityStatus } from "../types";
 import { FACILITY_TYPES, totalReferrals } from "../types";
+import { VISIT_COLORS } from "./VisitMapPanel";
+
+// 訪問マップ表示中の印: その月に行った(cur) / 前の月だけ行った(prev)
+export interface VisitMark {
+  kind: "cur" | "prev";
+  count: number;
+  label: string; // "12月" など
+}
 
 const STATUS_COLORS: Record<FacilityStatus, string> = {
   not_visited: "#9ca3af",
@@ -14,7 +22,8 @@ const STATUS_COLORS: Record<FacilityStatus, string> = {
 
 const DEFAULT_CENTER: [number, number] = [35.6812, 139.7671];
 
-function pinIcon(facility: Facility, selected: boolean): L.DivIcon {
+// mark: 訪問マップ表示中の印。dim: 訪問マップ表示中で、その月に行っていない営業先
+function pinIcon(facility: Facility, selected: boolean, mark?: VisitMark, dim?: boolean): L.DivIcon {
   const color = FACILITY_TYPES[facility.type].color;
   const dot = STATUS_COLORS[facility.status];
   const scale = selected ? 1.25 : 1;
@@ -37,11 +46,16 @@ function pinIcon(facility: Facility, selected: boolean): L.DivIcon {
     refs > 0
       ? `<span style="position:absolute;top:-2px;left:-5px;height:${Math.round(15 * scale)}px;padding:0 ${Math.round(3 * scale)}px;border-radius:9999px;background:${gold};border:2px solid white;color:white;font-size:${Math.round(9 * scale)}px;font-weight:bold;line-height:1;display:flex;align-items:center;white-space:nowrap">★${refs}</span>`
       : "";
+  // 上の吹き出し: ✓12月(2回以上なら ×回数)
+  const visitBadge = mark
+    ? `<span style="position:absolute;bottom:${h - 3}px;left:50%;transform:translateX(-50%);padding:1px ${Math.round(5 * scale)}px;border-radius:9999px;background:${VISIT_COLORS[mark.kind]};border:2px solid white;color:white;font-size:${Math.round(10 * scale)}px;font-weight:bold;line-height:1.3;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.3)">${mark.kind === "cur" ? "✓" : ""}${mark.label}${mark.count > 1 ? `×${mark.count}` : ""}</span>`
+    : "";
+  const dimStyle = dim && !selected ? "opacity:.35;filter:grayscale(.7) drop-shadow(0 1px 2px rgba(0,0,0,.3));" : "filter:drop-shadow(0 2px 3px rgba(0,0,0,.35));";
 
   return L.divIcon({
     className: "facility-pin",
     html: `
-      <div style="position:relative;width:${w}px;height:${h}px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))">
+      <div style="position:relative;width:${w}px;height:${h}px;${dimStyle}">
         <svg width="${w}" height="${h}" viewBox="0 0 34 44">
           <path d="M17 43C17 43 32 24.6 32 15.5 32 7 25.3 1 17 1 8.7 1 2 7 2 15.5 2 24.6 17 43 17 43Z"
                 fill="${color}" stroke="${stroke}" stroke-width="${strokeW}"/>
@@ -49,17 +63,19 @@ function pinIcon(facility: Facility, selected: boolean): L.DivIcon {
         </svg>
         <span style="position:absolute;top:0;right:0;width:${Math.round(13 * scale)}px;height:${Math.round(13 * scale)}px;border-radius:9999px;background:${dot};border:2px solid white"></span>
         ${refBadge}
+        ${visitBadge}
       </div>`,
     iconSize: [w, h],
     iconAnchor: [w / 2, h - 1],
   });
 }
 
-function clusterIcon(count: number): L.DivIcon {
+// visited: 訪問マップ表示中なら、まとまりの中で行った所の数(null = 通常表示)
+function clusterIcon(count: number, visited: number | null = null): L.DivIcon {
   const size = count >= 1000 ? 52 : count >= 100 ? 46 : count >= 10 ? 40 : 34;
   return L.divIcon({
     className: "facility-pin",
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:#1a73e8;border:3px solid white;box-shadow:0 1px 4px rgba(60,64,67,.45);color:white;font-weight:bold;font-size:${count >= 1000 ? 12 : 13}px;display:flex;align-items:center;justify-content:center">${count >= 1000 ? (count / 1000).toFixed(1) + "k" : count}</div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${visited === null ? "#1a73e8" : visited > 0 ? VISIT_COLORS.cur : "#9ca3af"};border:3px solid white;box-shadow:0 1px 4px rgba(60,64,67,.45);color:white;font-weight:bold;font-size:${count >= 1000 ? 12 : 13}px;display:flex;align-items:center;justify-content:center">${count >= 1000 ? (count / 1000).toFixed(1) + "k" : count}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -71,11 +87,13 @@ function ClusteredMarkers({
   selectedId,
   onSelect,
   picking,
+  marks,
 }: {
   facilities: Facility[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   picking: boolean;
+  marks: Map<string, VisitMark> | null;
 }) {
   const map = useMap();
   const [, setTick] = useState(0);
@@ -86,16 +104,24 @@ function ClusteredMarkers({
 
   const byId = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
   const index = useMemo(() => {
-    const idx = new Supercluster<{ facilityId: string }>({ radius: 70, maxZoom: 16 });
+    // visited: まとまりの中の「行った所」の数を集計する
+    const idx = new Supercluster<{ facilityId: string; visited: number }, { visited: number }>({
+      radius: 70,
+      maxZoom: 16,
+      map: (p) => ({ visited: p.visited }),
+      reduce: (acc, p) => {
+        acc.visited += p.visited;
+      },
+    });
     idx.load(
       facilities.map((f) => ({
         type: "Feature" as const,
-        properties: { facilityId: f.id },
+        properties: { facilityId: f.id, visited: marks?.has(f.id) ? 1 : 0 },
         geometry: { type: "Point" as const, coordinates: [f.lng, f.lat] },
       })),
     );
     return idx;
-  }, [facilities]);
+  }, [facilities, marks]);
 
   const bounds = map.getBounds().pad(0.5);
   const clusters = index.getClusters(
@@ -107,13 +133,13 @@ function ClusteredMarkers({
     <>
       {clusters.map((c) => {
         const [lng, lat] = c.geometry.coordinates;
-        if ("cluster" in c.properties && c.properties.cluster) {
+        if ("cluster_id" in c.properties) {
           const clusterId = c.properties.cluster_id;
           return (
             <Marker
               key={`cluster-${clusterId}`}
               position={[lat, lng]}
-              icon={clusterIcon(c.properties.point_count)}
+              icon={clusterIcon(c.properties.point_count, marks ? c.properties.visited : null)}
               eventHandlers={{
                 click: () => {
                   const zoom = Math.min(index.getClusterExpansionZoom(clusterId), 18);
@@ -129,7 +155,7 @@ function ClusteredMarkers({
           <Marker
             key={f.id}
             position={[f.lat, f.lng]}
-            icon={pinIcon(f, f.id === selectedId)}
+            icon={pinIcon(f, f.id === selectedId, marks?.get(f.id), !!marks && !marks.has(f.id))}
             eventHandlers={{ click: () => !picking && onSelect(f.id) }}
           />
         );
@@ -254,9 +280,10 @@ export interface MapViewProps {
   picking: boolean;
   onPick: (lat: number, lng: number) => void;
   flyTarget: { lat: number; lng: number; key: number } | null;
+  marks?: Map<string, VisitMark> | null; // 訪問マップ表示中の印
 }
 
-export default function MapView({ facilities, selectedId, onSelect, picking, onPick, flyTarget }: MapViewProps) {
+export default function MapView({ facilities, selectedId, onSelect, picking, onPick, flyTarget, marks = null }: MapViewProps) {
   const [myPos, setMyPos] = useState<[number, number] | null>(null);
   return (
     <MapContainer center={DEFAULT_CENTER} zoom={12} maxZoom={20} className="h-full w-full" zoomControl={false}>
@@ -290,7 +317,7 @@ export default function MapView({ facilities, selectedId, onSelect, picking, onP
           </CircleMarker>
         </>
       )}
-      <ClusteredMarkers facilities={facilities} selectedId={selectedId} onSelect={onSelect} picking={picking} />
+      <ClusteredMarkers facilities={facilities} selectedId={selectedId} onSelect={onSelect} picking={picking} marks={marks} />
     </MapContainer>
   );
 }

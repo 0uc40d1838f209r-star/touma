@@ -3,6 +3,7 @@ import type { Facility, Staff, Visit, VisitOutcome } from "../types";
 import { OUTCOMES, REACTIONS, splitStaff } from "../types";
 import { mergeStations, useStations } from "../lib/stations";
 import { store } from "../lib/store";
+import AreaStats from "./AreaStats";
 import FacilityAnalysis from "./FacilityAnalysis";
 import StoreCharts from "./StoreCharts";
 import StrategyTab from "./StrategyTab";
@@ -21,7 +22,7 @@ export default function Dashboard({
   focusStrategyKey?: number; // トップから「戦略」を開いたとき増える
   onOpenManual?: () => void;
 }) {
-  const [tab, setTab] = useState<"monthly" | "strategy" | "stores" | "analysis">("monthly");
+  const [tab, setTab] = useState<"monthly" | "strategy" | "stores" | "analysis" | "area">("monthly");
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [station, setStation] = useState(""); // "" = 全拠点
   const [member, setMember] = useState(""); // "" = 全員
@@ -158,29 +159,31 @@ export default function Dashboard({
   const [y, m] = month.split("-");
 
   return (
-    <div className="h-full overflow-y-auto bg-gray-50 p-4">
+    <div className="h-full overflow-y-auto bg-gray-50 p-4 pb-40">
       <div className="mx-auto max-w-2xl space-y-4">
         {/* サブタブ */}
-        <div className="flex gap-1 overflow-x-auto rounded-full bg-gray-200 p-1 text-sm">
+        <div className="grid grid-cols-5 gap-1 rounded-2xl bg-gray-200 p-1">
           {(
             [
-              ["monthly", "📅 月次"],
-              ["strategy", "🎯 戦略"],
-              ["stores", "🏢 店舗比較"],
-              ["analysis", "📈 施設別"],
+              ["monthly", "📅", "月次"],
+              ["strategy", "🎯", "戦略"],
+              ["stores", "🏢", "店舗比較"],
+              ["analysis", "📈", "施設別"],
+              ["area", "📍", "エリア"],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, icon, label]) => (
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`flex-1 whitespace-nowrap rounded-full px-2 py-1.5 font-medium ${tab === key ? "bg-white text-brand shadow-sm" : "text-gray-500"}`}
+              className={`flex min-w-0 flex-col items-center rounded-xl py-1.5 text-[12px] font-medium leading-tight ${tab === key ? "bg-white text-brand shadow-sm" : "text-gray-500"}`}
             >
-              {label}
+              <span className="text-base leading-none">{icon}</span>
+              <span className="mt-0.5 max-w-full truncate">{label}</span>
             </button>
           ))}
         </div>
 
-        {/* 拠点(店舗)・メンバーの絞り込み — 月次・戦略・施設別に効く(店舗比較は全店舗で比べる) */}
+        {/* 拠点(店舗)・メンバーの絞り込み — 月次・戦略・施設別・エリアに効く(店舗比較は全店舗で比べる) */}
         {stations.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             <label className="min-w-0">
@@ -223,7 +226,16 @@ export default function Dashboard({
           <p className="-mt-2 text-xs text-gray-500">店舗比較は全メンバーの合計で表示しています。</p>
         )}
 
-        {tab === "analysis" ? (
+        {tab === "area" ? (
+          <AreaStats
+            facilities={facilities}
+            visits={scopedVisits}
+            month={month}
+            onMonthChange={setMonth}
+            scopeLabel={scopeLabel}
+            onSelectFacility={onSelectFacility}
+          />
+        ) : tab === "analysis" ? (
           <FacilityAnalysis facilities={facilities} visits={scopedVisits} station={station} onSelectFacility={onSelectFacility} />
         ) : tab === "strategy" ? (
           <div className="space-y-4">

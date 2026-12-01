@@ -20,6 +20,10 @@ import HistoryPanel from "./components/HistoryPanel";
 import SideMenu from "./components/SideMenu";
 import OnboardingGuide, { ONBOARD_KEY } from "./components/OnboardingGuide";
 import TipCard from "./components/TipCard";
+import VisitMapPanel, { type VisitOverlay } from "./components/VisitMapPanel";
+import type { VisitMark } from "./components/MapView";
+import { currentYm, shiftYm, ymLabel } from "./lib/area";
+import { mergeStations, useStations } from "./lib/stations";
 import { Companion, MascotPicker, MILESTONES, MascotToast, MilestoneCelebration, facilityRemark, greetingMessage, healingMessage } from "./components/Mascot";
 import type { RecordedInfo } from "./components/FacilityDetail";
 import { ABSENT_ENCOURAGEMENTS, ENCOURAGEMENTS } from "./types";
@@ -76,6 +80,9 @@ function MainScreen() {
   const [showManual, setShowManual] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  // 訪問マップ: 選んだ月に営業で行った所を地図に印で出す
+  const [visitOverlay, setVisitOverlay] = useState<VisitOverlay | null>(null);
+  const [showOverlayPanel, setShowOverlayPanel] = useState(false);
   // 初めての人には使い方ガイドを出す(担当者選択が先に出る場合はその後)
   const onboarded = () => {
     try {
@@ -147,10 +154,41 @@ function MainScreen() {
     return m;
   }, [allVisits, identity]);
 
+  // 訪問マップの印(施設 → その月に行った / 前の月だけ行った)
+  const visitMarks = useMemo(() => {
+    if (!visitOverlay) return null;
+    const { month, withPrev, station } = visitOverlay;
+    const prev = shiftYm(month, -1);
+    const cur = new Map<string, number>();
+    const before = new Map<string, number>();
+    for (const v of allVisits) {
+      if (station && v.station_name !== station) continue;
+      const ym = v.visited_on.slice(0, 7);
+      if (ym === month) cur.set(v.facility_id, (cur.get(v.facility_id) ?? 0) + 1);
+      else if (withPrev && ym === prev) before.set(v.facility_id, (before.get(v.facility_id) ?? 0) + 1);
+    }
+    const marks = new Map<string, VisitMark>();
+    for (const [id, count] of before) marks.set(id, { kind: "prev", count, label: ymLabel(prev) });
+    for (const [id, count] of cur) marks.set(id, { kind: "cur", count, label: ymLabel(month) });
+    return marks;
+  }, [visitOverlay, allVisits]);
+  const visitCounts = useMemo(() => {
+    let cur = 0;
+    let prev = 0;
+    for (const m of visitMarks?.values() ?? []) {
+      if (m.kind === "cur") cur++;
+      else prev++;
+    }
+    return { cur, prev };
+  }, [visitMarks]);
+  const { stations: knownStations } = useStations();
+  const stations = useMemo(() => mergeStations(knownStations, allVisits.map((v) => v.station_name)), [knownStations, allVisits]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = facilities.filter((f) => {
       if (mineOnly && !myLastVisit.has(f.id)) return false;
+      if (visitMarks && !visitOverlay?.showOthers && !visitMarks.has(f.id)) return false;
       if (activeTypes.size > 0 && !activeTypes.has(f.type)) return false;
       if (activeStatuses.size > 0 && !activeStatuses.has(f.status)) return false;
       if (q && !f.name.toLowerCase().includes(q) && !f.address.toLowerCase().includes(q)) return false;
@@ -161,7 +199,7 @@ function MainScreen() {
       list = [...list].sort((a, b) => (myLastVisit.get(b.id) ?? "").localeCompare(myLastVisit.get(a.id) ?? ""));
     }
     return list;
-  }, [facilities, search, activeTypes, activeStatuses, mineOnly, myLastVisit]);
+  }, [facilities, search, activeTypes, activeStatuses, mineOnly, myLastVisit, visitMarks, visitOverlay]);
 
   const selected = facilities.find((f) => f.id === selectedId) ?? null;
 
@@ -330,6 +368,13 @@ function MainScreen() {
     onAvatar: () => setShowIdentity(true),
     routeCount: route.length,
     onRoute: () => setShowRoute(true),
+    visitOverlayLabel: visitOverlay ? `${ymLabel(visitOverlay.month)}に行った所 ${visitCounts.cur}` : null,
+    onVisitOverlay: () => {
+      if (!visitOverlay) setVisitOverlay({ month: currentYm(), withPrev: true, station: identity?.station ?? "", showOthers: false });
+      setShowOverlayPanel(true);
+      setSelectedId(null);
+      setView("map");
+    },
   };
 
   const navItems = [
@@ -400,6 +445,7 @@ function MainScreen() {
                 setPicking(false);
               }}
               flyTarget={flyTarget}
+              marks={visitMarks}
             />
             {/* スマホ: 地図の上に浮かぶ検索バーとチップ */}
             {!picking && (
@@ -410,7 +456,23 @@ function MainScreen() {
               </div>
             )}
             {/* こんなこともできます(常に表示。✕で今回だけ閉じる) */}
-            {showTip && !picking && !selected && !showGuide && !showIdentity && view === "map" && (
+            {/* 訪問マップの設定(月・店舗の選択と凡例) */}
+            {visitOverlay && showOverlayPanel && !picking && !selected && view === "map" && (
+              <div className="pointer-events-none absolute inset-x-3 top-[178px] z-[1001] md:left-3 md:right-auto md:top-3 md:w-96">
+                <VisitMapPanel
+                  value={visitOverlay}
+                  onChange={setVisitOverlay}
+                  stations={stations}
+                  counts={visitCounts}
+                  onHide={() => setShowOverlayPanel(false)}
+                  onOff={() => {
+                    setVisitOverlay(null);
+                    setShowOverlayPanel(false);
+                  }}
+                />
+              </div>
+            )}
+            {showTip && !(visitOverlay && showOverlayPanel) && !picking && !selected && !showGuide && !showIdentity && view === "map" && (
               <div className="pointer-events-none absolute inset-x-3 top-[178px] z-[1001] md:left-3 md:right-auto md:top-3 md:w-96">
                 <TipCard
                   onClose={() => setShowTip(false)}
@@ -506,6 +568,7 @@ function MainScreen() {
             [
               { icon: "🎯", label: "戦略・アドバイス", onClick: openStrategy },
               { icon: "📖", label: "営業マニュアル", onClick: () => setShowManual(true) },
+              { icon: "📅", label: "行った所を地図で見る(月別)", onClick: filterProps.onVisitOverlay },
               { icon: "🚗", label: "訪問ルート", onClick: () => setShowRoute(true), badge: route.length },
               { icon: "🧍", label: mineOnly ? "自分の訪問先(表示中)" : "自分の訪問先", onClick: toggleMine },
             ],

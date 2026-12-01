@@ -19,6 +19,9 @@ interface Props {
   onAvatar?: () => void;
   routeCount?: number;
   onRoute?: () => void;
+  // 訪問マップ(その月に行った所を地図に出す)。表示中はラベル、オフなら null
+  visitOverlayLabel?: string | null;
+  onVisitOverlay?: () => void;
 }
 
 // Google マップのカテゴリーチップ風
@@ -65,6 +68,8 @@ export default function FilterBar({
   onAvatar,
   routeCount = 0,
   onRoute,
+  visitOverlayLabel,
+  onVisitOverlay,
 }: Props) {
   return (
     <div className={floating ? "" : "border-b border-gray-200 bg-white pb-2"}>
@@ -139,6 +144,11 @@ export default function FilterBar({
         {activeTypes.size > 0 && onClearTypes && (
           <Chip active onClick={onClearTypes} floating={floating}>
             ✕ {[...activeTypes].map((t) => FACILITY_TYPES[t].short).join("・")}だけ表示中
+          </Chip>
+        )}
+        {onVisitOverlay && (
+          <Chip active={!!visitOverlayLabel} onClick={onVisitOverlay} floating={floating}>
+            📅 {visitOverlayLabel ?? "今月・先月に行った所"}
           </Chip>
         )}
         {onRoute && (
