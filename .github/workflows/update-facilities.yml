@@ -6,6 +6,15 @@ on:
   schedule:
     - cron: "0 3 5 * *"
   workflow_dispatch:
+    inputs:
+      area:
+        description: "登録状況を確認するエリア(住所に含まれる語をカンマ区切り。空なら確認しない)"
+        required: false
+        default: ""
+      compare_only:
+        description: "確認だけして書き込まない"
+        type: boolean
+        default: false
 
 jobs:
   update:
@@ -27,9 +36,10 @@ jobs:
           curl -sSL -o data/jigyosho_770.csv "https://www.mhlw.go.jp/content/12300000/jigyosho_770.csv"
 
           # 病院・診療所: 掲載ページから最新の zip URL を探す (ファイル名に日付が入るため)
+          # 2026年6月版から「…_20260601.csv.zip」と .csv が付く名前になったので、両方に対応する
           page=$(curl -sSL "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html")
-          hosp=$(echo "$page" | grep -oE '/content/[0-9]+/01-1_hospital_facility_info_[0-9]+\.zip' | sort | tail -1)
-          clinic=$(echo "$page" | grep -oE '/content/[0-9]+/02-1_clinic_facility_info_[0-9]+\.zip' | sort | tail -1)
+          hosp=$(echo "$page" | grep -oE '/content/[0-9]+/01-1_hospital_facility_info_[0-9]+(\.csv)?\.zip' | sort -t_ -k5 | tail -1)
+          clinic=$(echo "$page" | grep -oE '/content/[0-9]+/02-1_clinic_facility_info_[0-9]+(\.csv)?\.zip' | sort -t_ -k5 | tail -1)
           echo "hospital zip: $hosp"
           echo "clinic zip:   $clinic"
           test -n "$hosp" && test -n "$clinic"
@@ -47,7 +57,13 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_cSYYFeuhiVeBpk_59QGRkg_lYc1Jnkc
           APP_ID: ${{ secrets.APP_ID }}
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-        run: node scripts/import-facilities.mjs --data-dir data
+          AREA: ${{ inputs.area }}
+          COMPARE_ONLY: ${{ inputs.compare_only }}
+        run: |
+          extra=()
+          if [ -n "${AREA:-}" ]; then extra+=(--area "$AREA"); fi
+          if [ "${COMPARE_ONLY:-}" = "true" ]; then extra+=(--compare-only); fi
+          node scripts/import-facilities.mjs --data-dir data "${extra[@]}"
 
       # 居宅のケアマネ人数は公表システムから取得する (オープンデータに人数が無いため)。
       # 外部サイト頼みで時間もかかるので、失敗しても施設の更新結果は残すよう続行扱いにする。

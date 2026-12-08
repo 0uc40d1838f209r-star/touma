@@ -12,6 +12,8 @@
 //   2. 実行:
 //        SUPABASE_URL=... SUPABASE_ANON_KEY=... APP_ID=... APP_PASSWORD=... \
 //        node scripts/import-facilities.mjs --data-dir <CSVのあるフォルダ> [--dry-run] [--limit N]
+//          [--area 茂原市,長生村,...]  … そのエリア(住所に含まれる語)の登録状況と追加件数を表示
+//          [--compare-only]          … 登録済みデータと比べて表示するだけで、書き込みはしない
 //
 // 対象地域や取り込み対象は下の CITIES / SOURCES を編集する。
 
@@ -37,6 +39,10 @@ const getArg = (name) => {
 const DATA_DIR = getArg("--data-dir") ?? "data";
 const DRY_RUN = args.includes("--dry-run");
 const LIMIT = getArg("--limit") ? Number(getArg("--limit")) : Infinity;
+const COMPARE_ONLY = args.includes("--compare-only");
+const AREAS = (getArg("--area") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const areaOf = (address) => AREAS.find((a) => (address ?? "").includes(a));
+const TYPE_LABEL = { kyotaku: "居宅", takino: "小多機看多機", hospital: "病院", clinic: "診療所", other: "その他" };
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -166,19 +172,92 @@ async function login() {
   return (await res.json()).access_token;
 }
 
-async function fetchExistingKeys(token) {
-  const keys = new Set();
+async function fetchExisting(token) {
+  const rows = [];
   for (let from = 0; ; from += 1000) {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/facilities?select=name,address&order=created_at&offset=${from}&limit=1000`,
+      `${SUPABASE_URL}/rest/v1/facilities?select=name,address,type&order=created_at&offset=${from}&limit=1000`,
       { headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}` } },
     );
     if (!res.ok) throw new Error(`既存データ取得失敗: ${await res.text()}`);
     const batch = await res.json();
-    for (const f of batch) keys.add(`${f.name}|${f.address}`);
+    rows.push(...batch);
     if (batch.length < 1000) break;
   }
-  return keys;
+  return rows;
+}
+
+// ---- 同じ施設かどうかの判定(表記ゆれ・法人名の付け外し・手入力の登録に対応) ----
+// 例: 三橋眼科医院 と 医療法人社団ＭＲＳ三橋眼科医院 / 医療法人社団永生会　新八千代病院 と 新八千代病院
+const CORP_PREFIX = /^(社会医療法人|特定医療法人|医療法人|社会福祉法人|一般社団法人|公益社団法人|一般財団法人|公益財団法人|地方独立行政法人|独立行政法人|国立研究開発法人|特定非営利活動法人|NPO法人|株式会社|有限会社|合同会社)(社団|財団)?/;
+// 「クリニック」「居宅介護支援事業所」など、どの施設にも付く一般的な語
+const GENERIC = /(クリニック|医院|病院|診療所|整形外科|内科|外科|小児科|皮膚科|眼科|歯科|耳鼻咽喉科|ケアプランセンター|ケアプラン|居宅介護支援事業所|居宅介護支援センター|居宅介護支援|在宅介護支援センター|介護支援センター|ケアセンター|センター|事業所)/g;
+const distinctPart = (core) => core.replace(GENERIC, "");
+function nameCore(name) {
+  let n = (name ?? "").normalize("NFKC").replace(/[\s　・]/g, "");
+  if (CORP_PREFIX.test(n)) {
+    n = n.replace(CORP_PREFIX, "");
+    // 「○○会」までが法人名。ただし残りが「クリニック」だけのような一般語なら、会も施設名の一部とみなす
+    const rest = n.replace(/^.{1,8}?会/, "");
+    if (distinctPart(rest).length >= 2) n = rest;
+  }
+  return n;
+}
+// 住所 → { 市区町村(政令市は区まで), 町名(番地の前まで) }
+function place(address) {
+  const a = (address ?? "").normalize("NFKC").replace(/\s/g, "").replace(/^(東京都|北海道|京都府|大阪府|.{2,3}県)/, "");
+  const m = a.match(/^(.+?郡)?(.+?[市区町村])(.{1,4}?区)?/);
+  if (!m) return { city: "", town: "" };
+  const city = m[2] + (m[2].endsWith("市") && m[3] ? m[3] : "");
+  const rest = a.slice(a.indexOf(city) + city.length);
+  return { city, town: rest.replace(/[0-9０-９一二三四五六七八九十]+(丁目|番|-|ー|−|－).*$/, "").replace(/[0-9].*$/, "") };
+}
+function buildMatcher(existingRows) {
+  const byPlace = new Map(); // "市区町村|種別" → [{ 名前の芯, 町名 }]
+  for (const f of existingRows) {
+    const { city, town } = place(f.address);
+    const k = `${city}|${f.type}`;
+    if (!byPlace.has(k)) byPlace.set(k, []);
+    byPlace.get(k).push({ core: nameCore(f.name), town });
+  }
+  return (f) => {
+    const core = nameCore(f.name);
+    const { city, town } = place(f.address);
+    const weak = distinctPart(core).length <= 2; // 「中村医院」のようなよくある名前は町名も一致するときだけ同じとみなす
+    return (byPlace.get(`${city}|${f.type}`) ?? []).some((e) => {
+      if (weak && e.town !== town) return false;
+      // 完全一致か、片方がもう片方を含む(一般語を除いた固有の部分が3文字以上あるときだけ)
+      return e.core === core || (Math.min(distinctPart(e.core).length, distinctPart(core).length) >= 3 && (e.core.includes(core) || core.includes(e.core)));
+    });
+  };
+}
+
+// --area 指定時: エリア × 種別ごとに「データ上の件数 / 登録済み / 未登録」を表示し、未登録の施設名も出す
+function reportArea(existingRows, isRegistered) {
+  const table = new Map(); // "エリア|種別" → { data, registered, missing: [] }
+  const cell = (area, type) => {
+    const k = `${area}|${TYPE_LABEL[type] ?? type}`;
+    if (!table.has(k)) table.set(k, { data: 0, registered: 0, missing: [] });
+    return table.get(k);
+  };
+  for (const f of valid) {
+    const area = areaOf(f.address);
+    if (!area) continue;
+    const c = cell(area, f.type);
+    c.data++;
+    if (isRegistered(f)) c.registered++;
+    else c.missing.push(f.name);
+  }
+  const inDb = existingRows.filter((f) => areaOf(f.address));
+  console.log(`\n===== エリア別の登録状況 (${AREAS.join("・")}) =====`);
+  console.log(`アプリに登録済みのエリア内施設: ${inDb.length} 件`);
+  for (const [k, c] of [...table.entries()].sort()) {
+    console.log(`${k}: データ ${c.data} / 登録済み ${c.registered} / 未登録 ${c.missing.length}`);
+    for (const name of c.missing) console.log(`    未登録: ${name}`);
+  }
+  const skipped = skippedRecords.filter((f) => areaOf(f.address));
+  for (const f of skipped) console.log(`    座標が無く取り込めない: ${TYPE_LABEL[f.type]} ${f.name} (${f.address})`);
+  console.log("=====\n");
 }
 
 async function insertBatch(token, records) {
@@ -204,21 +283,56 @@ const candidates = [
   ...extractMedical("clinic.csv", "clinic"),
 ];
 
+// ---- 座標が無い施設は住所から位置を推定する (国土地理院の住所検索。無料・キー不要) ----
+const GEOCODED_NOTE = "地図の位置は住所から推定しています(番地まで特定できない場合があります)";
+
+// 結果の市区町村が住所と食い違うもの(同名の地名に当たった等)は使わない
+function sameMunicipality(address, title) {
+  const m = title.replace(/^(東京都|北海道|京都府|大阪府|.{2,3}県)/, "").match(/^(.+?郡)?(.+?[市区町村])/);
+  return !!m && address.includes(m[2]);
+}
+
+async function geocodeAddress(address) {
+  const res = await fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(address)}`);
+  if (!res.ok) return null;
+  const hit = (await res.json()).find((r) => sameMunicipality(address, r.properties?.title ?? ""));
+  if (!hit) return null;
+  const [lng, lat] = hit.geometry.coordinates;
+  return { lat, lng };
+}
+
+const inJapan = (c) => Number.isFinite(c.lat) && Number.isFinite(c.lng) && c.lat > 20 && c.lat < 46 && c.lng > 122 && c.lng < 154;
+
 const valid = [];
 let skippedNoCoord = 0;
+const skippedRecords = [];
 const seen = new Set();
-for (const c of candidates) {
-  // 日本の範囲外(緯度経度の入れ違い等の誤データ)は取り込まない
-  const outOfJapan = c.lat < 20 || c.lat > 46 || c.lng < 122 || c.lng > 154;
-  if (!c.name || !Number.isFinite(c.lat) || !Number.isFinite(c.lng) || c.lat === 0 || outOfJapan) {
-    skippedNoCoord++;
-    continue;
-  }
+const toGeocode = [];
+const accept = (c, note = "") => {
   const key = `${c.name}|${c.address}`;
-  if (seen.has(key)) continue; // ファイル内重複
+  if (seen.has(key)) return; // ファイル内重複
   seen.add(key);
-  valid.push({ ...c, status: "not_visited", note: "" });
+  valid.push({ ...c, status: "not_visited", note });
+};
+for (const c of candidates) {
+  if (!c.name) continue;
+  // 座標なし・日本の範囲外(緯度経度の入れ違い等の誤データ)は住所から推定する
+  if (!inJapan(c)) toGeocode.push(c);
+  else accept(c);
 }
+let geocoded = 0;
+for (const c of toGeocode) {
+  const pos = c.address ? await geocodeAddress(c.address).catch(() => null) : null;
+  if (pos) {
+    geocoded++;
+    accept({ ...c, ...pos }, GEOCODED_NOTE);
+  } else {
+    skippedNoCoord++;
+    skippedRecords.push(c);
+  }
+  await new Promise((r) => setTimeout(r, 150)); // 国土地理院のサーバーに負担をかけないよう間隔をあける
+}
+if (toGeocode.length > 0) console.log(`座標なし ${toGeocode.length} 件のうち ${geocoded} 件を住所から位置推定しました`);
 
 const byType = valid.reduce((m, f) => ((m[f.type] = (m[f.type] ?? 0) + 1), m), {});
 console.log(`抽出: ${valid.length} 件 (居宅 ${byType.kyotaku ?? 0} / 小多機看多機 ${byType.takino ?? 0} / 病院 ${byType.hospital ?? 0} / 診療所 ${byType.clinic ?? 0})、座標なし等スキップ: ${skippedNoCoord}`);
@@ -230,13 +344,32 @@ if (DRY_RUN) {
 }
 
 const token = await login();
-const existing = await fetchExistingKeys(token);
-const fresh = valid.filter((f) => !existing.has(`${f.name}|${f.address}`)).slice(0, LIMIT);
+const existingRows = await fetchExisting(token);
+const existing = new Set(existingRows.map((f) => `${f.name}|${f.address}`));
+const sameAsExisting = buildMatcher(existingRows);
+const isRegistered = (f) => existing.has(`${f.name}|${f.address}`) || sameAsExisting(f);
+if (AREAS.length > 0) reportArea(existingRows, isRegistered);
+const notExact = valid.filter((f) => !existing.has(`${f.name}|${f.address}`));
+const unseen = notExact.filter((f) => !sameAsExisting(f));
+console.log(`名前の表記ゆれ・法人名の違いだけで登録済みとみなした: ${notExact.length - unseen.length} 件`);
+const fresh = unseen.slice(0, LIMIT);
 console.log(`既存 ${existing.size} 件との重複を除き ${fresh.length} 件を登録します`);
+const reportAdded = (label) => {
+  if (AREAS.length === 0) return;
+  const added = fresh.filter((f) => areaOf(f.address));
+  console.log(`エリア内で${label}: ${added.length} 件`);
+  for (const f of added) console.log(`    追加: ${areaOf(f.address)} ${TYPE_LABEL[f.type]} ${f.name}`);
+};
+if (COMPARE_ONLY) {
+  reportAdded("追加される予定");
+  console.log("--compare-only のため書き込みしません");
+  process.exit(0);
+}
 
 const BATCH = 500;
 for (let i = 0; i < fresh.length; i += BATCH) {
   await insertBatch(token, fresh.slice(i, i + BATCH));
   console.log(`  ${Math.min(i + BATCH, fresh.length)} / ${fresh.length}`);
 }
+reportAdded("今回追加");
 console.log("完了");

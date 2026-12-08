@@ -255,20 +255,18 @@ function LocateButton({
       { enableHighAccuracy: true, timeout: 10000 },
     );
   };
+  // ひと目で現在地ボタンと分かるよう、アイコンに「現在地」の文字を添える
   return (
     <button
       onClick={locate}
       title="現在地へ移動"
       aria-label="現在地へ移動"
-      className="g-elev absolute bottom-24 right-4 z-[1000] grid h-11 w-11 place-items-center rounded-full bg-white active:bg-gray-100 md:right-6"
+      className="g-elev absolute bottom-24 right-4 z-[1000] flex h-11 items-center gap-1.5 rounded-full bg-white pl-3 pr-4 text-sm font-bold text-brand active:bg-gray-100 md:right-6"
     >
-      {busy ? (
-        <span className="text-sm text-gray-500">…</span>
-      ) : (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill={myPos ? "#1a73e8" : "#5f6368"}>
-          <path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z" />
-        </svg>
-      )}
+      <svg width="22" height="22" viewBox="0 0 24 24" fill={myPos ? "#1a73e8" : "#5f6368"}>
+        <path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z" />
+      </svg>
+      {busy ? "取得中…" : "現在地"}
     </button>
   );
 }
