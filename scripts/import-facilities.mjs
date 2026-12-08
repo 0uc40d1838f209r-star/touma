@@ -14,6 +14,7 @@
 //        node scripts/import-facilities.mjs --data-dir <CSVのあるフォルダ> [--dry-run] [--limit N]
 //          [--area 茂原市,長生村,...]  … そのエリア(住所に含まれる語)の登録状況と追加件数を表示
 //          [--compare-only]          … 登録済みデータと比べて表示するだけで、書き込みはしない
+//          [--max-new N]             … 一度に登録する上限(既定 2000。超えたら書き込まずに中止)
 //
 // 対象地域や取り込み対象は下の CITIES / SOURCES を編集する。
 
@@ -360,6 +361,13 @@ const reportAdded = (label) => {
   console.log(`エリア内で${label}: ${added.length} 件`);
   for (const f of added) console.log(`    追加: ${areaOf(f.address)} ${TYPE_LABEL[f.type]} ${f.name}`);
 };
+// 安全装置: 判定の不具合などで一度に大量登録しないよう、上限を超えたら書き込まずに止める
+const MAX_NEW = Number(getArg("--max-new") ?? 2000);
+if (!COMPARE_ONLY && fresh.length > MAX_NEW) {
+  reportAdded("追加される予定");
+  console.error(`登録予定が ${fresh.length} 件と多すぎるため中止しました (上限 ${MAX_NEW} 件。意図どおりなら --max-new で上限を上げてください)`);
+  process.exit(1);
+}
 if (COMPARE_ONLY) {
   reportAdded("追加される予定");
   console.log("--compare-only のため書き込みしません");

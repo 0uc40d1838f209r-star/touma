@@ -2,15 +2,21 @@ name: 施設データ自動更新
 
 # 毎月5日の昼(日本時間)に厚労省オープンデータの最新版を取得し、
 # 新しく登録された施設だけを Supabase に追加する (既存の施設・営業記録には触らない)
+# 取り込みスクリプトを直したときも、すぐ反映されるようにその場で1回実行する
 on:
   schedule:
     - cron: "0 3 5 * *"
+  push:
+    branches: [main]
+    paths:
+      - scripts/import-facilities.mjs
+      - .github/workflows/update-facilities.yml
   workflow_dispatch:
     inputs:
       area:
-        description: "登録状況を確認するエリア(住所に含まれる語をカンマ区切り。空なら確認しない)"
+        description: "登録状況を確認するエリア(住所に含まれる語をカンマ区切り)"
         required: false
-        default: ""
+        default: "茂原市,一宮町,睦沢町,長生村,白子町,長柄町,長南町"
       compare_only:
         description: "確認だけして書き込まない"
         type: boolean
@@ -57,7 +63,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_cSYYFeuhiVeBpk_59QGRkg_lYc1Jnkc
           APP_ID: ${{ secrets.APP_ID }}
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-          AREA: ${{ inputs.area }}
+          # 茂原店からの要望で、毎回 茂原市・長生郡 の追加件数をログに出す(手動実行時は入力で変更可)
+          AREA: ${{ inputs.area || '茂原市,一宮町,睦沢町,長生村,白子町,長柄町,長南町' }}
           COMPARE_ONLY: ${{ inputs.compare_only }}
         run: |
           extra=()
