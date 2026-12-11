@@ -4,7 +4,7 @@ import { MEMO_TEMPLATES, REACTIONS } from "../types";
 
 // 面談相手を「会えた/不在/その他」に分類
 const MET_ABSENT = ["不在", "ケアマネ不在"];
-const MET_MET = ["ケアマネ", "相談員・連携室", "医師", "事務・受付"];
+const MET_MET = ["ケアマネ", "相談員・連携室", "医師", "看護師", "事務・受付"];
 
 function Bars({ rows, color }: { rows: [string, number][]; color: string }) {
   const max = Math.max(1, ...rows.map(([, n]) => n));
