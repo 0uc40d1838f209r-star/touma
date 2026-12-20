@@ -1,6 +1,7 @@
 import type {
   Contact,
   Facility,
+  FacilityPhoto,
   HistoryEntry,
   NewContact,
   NewFacility,
@@ -20,10 +21,11 @@ interface Data {
   staff: Staff[];
   stations: string[];
   history: HistoryEntry[];
+  photos: FacilityPhoto[]; // デモ用: 画像は data URL のまま端末に保存
 }
 
 function load(): Data {
-  const empty: Data = { facilities: [], contacts: [], visits: [], staff: [], stations: [], history: [] };
+  const empty: Data = { facilities: [], contacts: [], visits: [], staff: [], stations: [], history: [], photos: [] };
   const raw = localStorage.getItem(KEY);
   if (!raw) return empty;
   try {
@@ -70,6 +72,7 @@ export const localStore: Store = {
     d.facilities = d.facilities.filter((f) => f.id !== id);
     d.contacts = d.contacts.filter((c) => c.facility_id !== id);
     d.visits = d.visits.filter((v) => v.facility_id !== id);
+    d.photos = d.photos.filter((p) => p.facility_id !== id);
     save(d);
   },
 
@@ -156,6 +159,33 @@ export const localStore: Store = {
   async deleteStation(name: string) {
     const d = load();
     d.stations = d.stations.filter((s) => s !== name);
+    save(d);
+  },
+
+  async listPhotos(facilityId: string) {
+    return load().photos.filter((p) => p.facility_id === facilityId);
+  },
+  async addPhoto(facilityId: string, image: Blob, caption: string, createdBy: string) {
+    const url = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = () => reject(new Error("画像を読み込めませんでした"));
+      r.readAsDataURL(image);
+    });
+    const d = load();
+    const photo: FacilityPhoto = { id: uid(), facility_id: facilityId, path: "", caption, created_by: createdBy, created_at: new Date().toISOString(), url };
+    d.photos.push(photo);
+    save(d);
+    return photo;
+  },
+  async updatePhotoCaption(id: string, caption: string) {
+    const d = load();
+    d.photos = d.photos.map((p) => (p.id === id ? { ...p, caption } : p));
+    save(d);
+  },
+  async deletePhoto(photo: FacilityPhoto) {
+    const d = load();
+    d.photos = d.photos.filter((p) => p.id !== photo.id);
     save(d);
   },
 

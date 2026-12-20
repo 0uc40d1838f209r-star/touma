@@ -14,6 +14,10 @@ export interface Facility {
   note: string;
   referrals: Record<string, number>; // 拠点名 → その拠点への累計紹介件数
   care_manager_count: number; // ケアマネ人数 (主に居宅介護支援事業所)
+  // 内部(併設)の訪問看護の有無。各事務所のスタッフが調べて登録する (null/未設定 = 未確認)
+  inhouse_vn?: boolean | null;
+  inhouse_vn_checked_by?: string;
+  inhouse_vn_checked_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -21,6 +25,17 @@ export interface Facility {
 // 施設からの紹介件数の合計 (全拠点ぶん)
 export function totalReferrals(f: Facility): number {
   return Object.values(f.referrals ?? {}).reduce((a, b) => a + b, 0);
+}
+
+// 営業先の写真(入り方・入口・駐車場などの説明用)
+export interface FacilityPhoto {
+  id: string;
+  facility_id: string;
+  path: string;
+  caption: string;
+  created_by: string;
+  created_at: string;
+  url: string; // 表示用URL(Supabaseでは期限付き)
 }
 
 export interface Contact {

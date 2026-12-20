@@ -1,6 +1,7 @@
 import type {
   Contact,
   Facility,
+  FacilityPhoto,
   HistoryEntry,
   NewContact,
   NewFacility,
@@ -37,6 +38,12 @@ export interface Store {
   listStations(): Promise<string[]>;
   createStation(name: string): Promise<void>;
   deleteStation(name: string): Promise<void>;
+
+  // 営業先の写真(入り方などの説明)。写真は端末側で縮小してから渡す
+  listPhotos(facilityId: string): Promise<FacilityPhoto[]>;
+  addPhoto(facilityId: string, image: Blob, caption: string, createdBy: string): Promise<FacilityPhoto>;
+  updatePhotoCaption(id: string, caption: string): Promise<void>;
+  deletePhoto(photo: FacilityPhoto): Promise<void>;
 
   // 消えた・上書きされた訪問記録の履歴と復元
   listVisitHistory(facilityId?: string): Promise<HistoryEntry[]>;

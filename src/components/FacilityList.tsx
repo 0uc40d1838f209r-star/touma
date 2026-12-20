@@ -1,5 +1,6 @@
 import type { Facility } from "../types";
 import { FACILITY_STATUSES, FACILITY_TYPES, totalReferrals } from "../types";
+import { InhouseVnBadge } from "./FacilityDetail";
 
 interface Props {
   facilities: Facility[];
@@ -47,7 +48,7 @@ export default function FacilityList({ facilities, selectedId, onSelect, lastVis
                   {FACILITY_STATUSES[f.status].label}
                 </span>
               </div>
-              {(totalReferrals(f) > 0 || (f.care_manager_count ?? 0) > 0 || lastVisit?.get(f.id)) && (
+              {(totalReferrals(f) > 0 || (f.care_manager_count ?? 0) > 0 || f.inhouse_vn != null || lastVisit?.get(f.id)) && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {totalReferrals(f) > 0 && (
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">★ {totalReferrals(f)} 紹介</span>
@@ -55,6 +56,7 @@ export default function FacilityList({ facilities, selectedId, onSelect, lastVis
                   {(f.care_manager_count ?? 0) > 0 && (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">ケアマネ {f.care_manager_count}名</span>
                   )}
+                  <InhouseVnBadge value={f.inhouse_vn} />
                   {lastVisit?.get(f.id) && (
                     <span className="ml-auto text-[11px] text-gray-400">🕐 {lastVisit.get(f.id)}</span>
                   )}

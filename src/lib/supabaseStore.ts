@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   Contact,
   Facility,
+  FacilityPhoto,
   HistoryEntry,
   NewContact,
   NewFacility,
@@ -60,6 +61,18 @@ async function writeStrippingMissing<T>(
   throw new Error("保存に失敗しました(列の不一致)");
 }
 
+// 写真ファイルの置き場所(Storage のバケット。非公開)
+const PHOTO_BUCKET = "facility-photos";
+
+// 写真の行に表示用の期限付きURL(1時間)を付ける
+async function withPhotoUrls(rows: Omit<FacilityPhoto, "url">[]): Promise<FacilityPhoto[]> {
+  if (rows.length === 0) return [];
+  const { data, error } = await client().storage.from(PHOTO_BUCKET).createSignedUrls(rows.map((r) => r.path), 3600);
+  if (error) throw new Error(error.message);
+  const urlByPath = new Map((data ?? []).map((d) => [d.path, d.signedUrl]));
+  return rows.map((r) => ({ ...r, url: urlByPath.get(r.path) ?? "" }));
+}
+
 export const supabaseStore: Store = {
   async listFacilities() {
     // Supabase は 1 リクエスト最大 1000 行のため、全件をページングで取得する
@@ -91,6 +104,11 @@ export const supabaseStore: Store = {
     );
   },
   async deleteFacility(id: string) {
+    // 写真ファイルも片付ける(写真の表がまだ無い環境などで失敗しても、施設の削除は続ける)
+    const photos = await client().from("facility_photos").select("path").eq("facility_id", id);
+    if (!photos.error && photos.data.length > 0) {
+      await client().storage.from(PHOTO_BUCKET).remove(photos.data.map((p) => p.path));
+    }
     const { error } = await client().from("facilities").delete().eq("id", id);
     if (error) throw new Error(error.message);
   },
@@ -190,6 +208,31 @@ export const supabaseStore: Store = {
   async deleteStation(name: string) {
     const { error } = await client().from("stations").delete().eq("name", name);
     if (error) throw new Error(error.message);
+  },
+
+  async listPhotos(facilityId: string) {
+    const rows = unwrap<Omit<FacilityPhoto, "url">[]>(
+      await client().from("facility_photos").select("*").eq("facility_id", facilityId).order("created_at"),
+    );
+    return withPhotoUrls(rows);
+  },
+  async addPhoto(facilityId: string, image: Blob, caption: string, createdBy: string) {
+    const path = `${facilityId}/${crypto.randomUUID()}.jpg`;
+    const up = await client().storage.from(PHOTO_BUCKET).upload(path, image, { contentType: "image/jpeg" });
+    if (up.error) throw new Error(up.error.message);
+    const row = unwrap<Omit<FacilityPhoto, "url">>(
+      await client().from("facility_photos").insert({ facility_id: facilityId, path, caption, created_by: createdBy }).select().single(),
+    );
+    return (await withPhotoUrls([row]))[0];
+  },
+  async updatePhotoCaption(id: string, caption: string) {
+    const { error } = await client().from("facility_photos").update({ caption }).eq("id", id);
+    if (error) throw new Error(error.message);
+  },
+  async deletePhoto(photo: FacilityPhoto) {
+    const { error } = await client().from("facility_photos").delete().eq("id", photo.id);
+    if (error) throw new Error(error.message);
+    await client().storage.from(PHOTO_BUCKET).remove([photo.path]);
   },
 
   async listVisitHistory(facilityId?: string) {

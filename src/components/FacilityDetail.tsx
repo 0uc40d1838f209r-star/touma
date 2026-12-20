@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Contact, Facility, FacilityStatus, NewFacility, Staff, Visit, VisitOutcome } from "../types";
 import { ABSENT_ENCOURAGEMENTS, ENCOURAGEMENTS, FACILITY_STATUSES, FACILITY_TYPES, MEMO_TEMPLATES, MET_OPTIONS, OUTCOMES, REACTIONS, joinStaff, splitStaff } from "../types";
-import { store } from "../lib/store";
+import { isSupabaseMode, store } from "../lib/store";
 import { getIdentity } from "../lib/identity";
 import Donut from "./Donut";
 import HistoryPanel from "./HistoryPanel";
+import FacilityPhotos from "./FacilityPhotos";
 import { useStations } from "../lib/stations";
 
 interface Props {
@@ -64,6 +65,7 @@ export default function FacilityDetail({ facility, onClose, onEdit, onDelete, on
           <div className="mt-1 flex items-center gap-1.5 text-sm text-gray-600">
             <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: type.color }} />
             <span>{type.label}</span>
+            <InhouseVnBadge value={facility.inhouse_vn} />
             {visits[0] && <span className="text-gray-400">・ 最終訪問 {visits[0].visited_on}</span>}
           </div>
         </div>
@@ -144,6 +146,7 @@ export default function FacilityDetail({ facility, onClose, onEdit, onDelete, on
                 ))}
               </div>
             </div>
+            <InhouseVnSection facility={facility} onUpdate={onUpdate} />
             <dl className="space-y-3 text-sm">
               <div>
                 <dt className="text-xs font-medium text-gray-500">住所</dt>
@@ -166,6 +169,7 @@ export default function FacilityDetail({ facility, onClose, onEdit, onDelete, on
                 <dd className="whitespace-pre-wrap">{facility.note || "なし"}</dd>
               </div>
             </dl>
+            <FacilityPhotos facilityId={facility.id} />
 
             {/* この施設の営業成果を円グラフで(記録があるときだけ) */}
             {visits.length > 0 && (
@@ -204,6 +208,52 @@ export default function FacilityDetail({ facility, onClose, onEdit, onDelete, on
         {tab === "contacts" && <ContactsTab facilityId={facility.id} contacts={contacts} onChanged={reload} />}
         {tab === "visits" && <VisitsTab key={facility.id} facilityId={facility.id} visits={visits} onChanged={reload} onRecorded={onRecorded} />}
       </div>
+    </div>
+  );
+}
+
+// 内部(併設)の訪問看護の有無。営業の参考になるので、各事務所のスタッフが調べて登録する
+export function InhouseVnBadge({ value }: { value?: boolean | null }) {
+  if (value === true) return <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">内部訪看あり</span>;
+  if (value === false) return <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">内部訪看なし</span>;
+  return null;
+}
+
+function InhouseVnSection({ facility, onUpdate }: { facility: Facility; onUpdate: (patch: Partial<NewFacility>) => void }) {
+  const value = facility.inhouse_vn ?? null;
+  // データベースに列が無い(設定前)と保存されないので、その旨を出す
+  const ready = !isSupabaseMode || "inhouse_vn" in facility;
+  const set = (v: boolean | null) =>
+    onUpdate({
+      inhouse_vn: v,
+      inhouse_vn_checked_by: v === null ? "" : (getIdentity()?.name ?? ""),
+      inhouse_vn_checked_at: v === null ? null : new Date().toISOString(),
+    });
+  const options: [boolean | null, string, string][] = [
+    [null, "未確認", "bg-gray-200 text-gray-700"],
+    [true, "あり", "bg-amber-100 text-amber-900"],
+    [false, "なし", "bg-emerald-100 text-emerald-800"],
+  ];
+  const checked = [facility.inhouse_vn_checked_by, facility.inhouse_vn_checked_at?.slice(0, 10)].filter(Boolean).join(" ・ ");
+  return (
+    <div className="rounded-lg border border-gray-200 p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-gray-600">🩺 内部(併設)の訪問看護</span>
+        {value !== null && checked && <span className="text-[11px] text-gray-400">確認: {checked}</span>}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {options.map(([v, label, on]) => (
+          <button
+            key={label}
+            onClick={() => set(v)}
+            disabled={!ready}
+            className={`rounded-lg py-2 text-sm font-medium disabled:opacity-40 ${value === v ? `${on} ring-2 ring-brand` : "border border-gray-300 bg-white text-gray-500"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {!ready && <p className="mt-2 text-[11px] text-amber-700">データベースの設定(最初の1回だけ)が済むと使えるようになります。</p>}
     </div>
   );
 }
