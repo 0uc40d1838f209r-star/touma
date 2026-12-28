@@ -151,6 +151,7 @@ export const supabaseStore: Store = {
           .from("visits")
           .select("*")
           .order("visited_on", { ascending: false })
+          .order("id")
           .range(from, from + page - 1),
       );
       all.push(...batch);

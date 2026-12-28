@@ -599,6 +599,10 @@ function MainScreen() {
       {showStaff && (
         <StaffManager
           onClose={() => setShowStaff(false)}
+          onMerged={() => {
+            reloadVisits();
+            setIdentityState(getIdentity());
+          }}
           onOpenHistory={() => {
             setShowStaff(false);
             setShowHistory(true);

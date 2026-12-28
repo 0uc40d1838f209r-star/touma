@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Staff } from "../types";
 import { useStations } from "../lib/stations";
 import { store } from "../lib/store";
+import { normalizeName } from "../lib/mergeStaff";
 import { getIdentity, setIdentity, type Identity } from "../lib/identity";
 
 const NEW_STORE = "__new__";
@@ -34,9 +35,10 @@ export default function IdentityPicker({ onClose, onDone }: { onClose: () => voi
       // 新しい名前を入力していれば名簿に追加してから使う(全端末で共有)
       if (adding && newName.trim()) {
         finalName = newName.trim();
-        if (!members.includes(finalName)) {
-          await store.createStaff({ station, name: finalName });
-        }
+        // 空白や全角半角だけ違う同じ名前があれば、登録済みのほうを使う(二重登録を防ぐ)
+        const same = members.find((m) => normalizeName(m) === normalizeName(finalName));
+        if (same) finalName = same;
+        else await store.createStaff({ station, name: finalName });
       }
       if (!finalName) {
         setBusy(false);

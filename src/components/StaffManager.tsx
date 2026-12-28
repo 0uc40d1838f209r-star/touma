@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import type { Staff } from "../types";
+import type { Staff, Visit } from "../types";
 import { store } from "../lib/store";
 import { useStations } from "../lib/stations";
+import { normalizeName } from "../lib/mergeStaff";
+import MergeStaffSection from "./MergeStaffSection";
 
 // 拠点とスタッフの名簿を管理するモーダル。訪問記録の選択式入力に使われる
-export default function StaffManager({ onClose, onOpenHistory }: { onClose: () => void; onOpenHistory?: () => void }) {
+export default function StaffManager({ onClose, onOpenHistory, onMerged }: { onClose: () => void; onOpenHistory?: () => void; onMerged?: () => void }) {
   const [roster, setRoster] = useState<Staff[]>([]);
+  const [visits, setVisits] = useState<Visit[]>([]);
   const { stations, custom, reload: reloadStations } = useStations();
   const [newStation, setNewStation] = useState("");
   const [station, setStation] = useState("");
@@ -14,8 +17,10 @@ export default function StaffManager({ onClose, onOpenHistory }: { onClose: () =
   const [stationError, setStationError] = useState("");
 
   const reload = () => store.listStaff().then(setRoster);
+  const reloadVisits = () => store.listAllVisits().then(setVisits);
   useEffect(() => {
     reload();
+    reloadVisits();
   }, []);
 
   const addStation = async () => {
@@ -48,6 +53,11 @@ export default function StaffManager({ onClose, onOpenHistory }: { onClose: () =
   const add = async () => {
     if (!station.trim() || !name.trim()) return;
     setError("");
+    const same = roster.find((s) => s.station === station.trim() && normalizeName(s.name) === normalizeName(name));
+    if (same) {
+      setError(`「${same.name}」は${same.station}にすでに登録されています。`);
+      return;
+    }
     try {
       await store.createStaff({ station: station.trim(), name: name.trim() });
       setName("");
@@ -139,6 +149,15 @@ export default function StaffManager({ onClose, onOpenHistory }: { onClose: () =
               追加する
             </button>
           </section>
+
+          <MergeStaffSection
+            roster={roster}
+            visits={visits}
+            onMerged={async () => {
+              await Promise.all([reload(), reloadVisits()]);
+              onMerged?.();
+            }}
+          />
 
           {onOpenHistory && (
             <button onClick={onOpenHistory} className="w-full rounded-xl border border-gray-200 py-2.5 text-sm font-medium text-gray-700">
