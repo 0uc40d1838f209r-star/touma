@@ -42,6 +42,14 @@ function save(data: Data) {
 const uid = () =>
   crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
 
+const toDataUrl = (image: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(new Error("画像を読み込めませんでした"));
+    r.readAsDataURL(image);
+  });
+
 function logHistory(d: Data, action: "UPDATE" | "DELETE", old: Visit) {
   d.history.unshift({ id: uid(), table_name: "visits", row_id: old.id, action, old_data: old, changed_at: new Date().toISOString() });
   d.history = d.history.slice(0, 300);
@@ -97,6 +105,15 @@ export const localStore: Store = {
   async deleteContact(id: string) {
     const d = load();
     d.contacts = d.contacts.filter((c) => c.id !== id);
+    save(d);
+  },
+  async contactCardsReady() {
+    return true;
+  },
+  async setContactCard(contact: Contact, image: Blob | null) {
+    const url = image ? await toDataUrl(image) : undefined;
+    const d = load();
+    d.contacts = d.contacts.map((c) => (c.id === contact.id ? { ...c, card_path: url ? "demo" : "", card_url: url } : c));
     save(d);
   },
 
@@ -166,12 +183,7 @@ export const localStore: Store = {
     return load().photos.filter((p) => p.facility_id === facilityId);
   },
   async addPhoto(facilityId: string, image: Blob, caption: string, createdBy: string) {
-    const url = await new Promise<string>((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result as string);
-      r.onerror = () => reject(new Error("画像を読み込めませんでした"));
-      r.readAsDataURL(image);
-    });
+    const url = await toDataUrl(image);
     const d = load();
     const photo: FacilityPhoto = { id: uid(), facility_id: facilityId, path: "", caption, created_by: createdBy, created_at: new Date().toISOString(), url };
     d.photos.push(photo);

@@ -109,14 +109,24 @@ export const supabaseStore: Store = {
     if (!photos.error && photos.data.length > 0) {
       await client().storage.from(PHOTO_BUCKET).remove(photos.data.map((p) => p.path));
     }
+    const cards = await client().from("contacts").select("card_path").eq("facility_id", id).neq("card_path", "");
+    if (!cards.error && cards.data.length > 0) {
+      await client().storage.from(PHOTO_BUCKET).remove(cards.data.map((c) => c.card_path));
+    }
     const { error } = await client().from("facilities").delete().eq("id", id);
     if (error) throw new Error(error.message);
   },
 
   async listContacts(facilityId: string) {
-    return unwrap<Contact[]>(
+    const rows = unwrap<Contact[]>(
       await client().from("contacts").select("*").eq("facility_id", facilityId).order("name"),
     );
+    const paths = rows.flatMap((c) => (c.card_path ? [c.card_path] : []));
+    if (paths.length === 0) return rows;
+    // 名刺の写真が読めなくても、担当者の一覧は表示する
+    const { data } = await client().storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
+    const urlByPath = new Map((data ?? []).map((d) => [d.path, d.signedUrl]));
+    return rows.map((c) => (c.card_path ? { ...c, card_url: urlByPath.get(c.card_path) ?? undefined } : c));
   },
   async createContact(data: NewContact) {
     return unwrap<Contact>(
@@ -129,8 +139,29 @@ export const supabaseStore: Store = {
     );
   },
   async deleteContact(id: string) {
-    const { error } = await client().from("contacts").delete().eq("id", id);
+    const { data, error } = await client().from("contacts").delete().eq("id", id).select();
     if (error) throw new Error(error.message);
+    const paths = ((data ?? []) as Contact[]).flatMap((c) => (c.card_path ? [c.card_path] : []));
+    if (paths.length > 0) await client().storage.from(PHOTO_BUCKET).remove(paths);
+  },
+  async contactCardsReady() {
+    const { error } = await client().from("contacts").select("card_path").limit(1);
+    return !error || !error.message.includes("card_path");
+  },
+  async setContactCard(contact: Contact, image: Blob | null) {
+    const bucket = client().storage.from(PHOTO_BUCKET);
+    let path = "";
+    if (image) {
+      path = `cards/${contact.id}/${crypto.randomUUID()}.jpg`;
+      const up = await bucket.upload(path, image, { contentType: "image/jpeg" });
+      if (up.error) throw new Error(up.error.message);
+    }
+    const { error } = await client().from("contacts").update({ card_path: path }).eq("id", contact.id);
+    if (error) {
+      if (path) await bucket.remove([path]);
+      throw new Error(error.message);
+    }
+    if (contact.card_path) await bucket.remove([contact.card_path]);
   },
 
   async listVisits(facilityId: string) {

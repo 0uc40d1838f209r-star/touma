@@ -13,6 +13,7 @@ import Login from "./components/Login";
 import Dashboard from "./components/Dashboard";
 import MemberRecords from "./components/MemberRecords";
 import StaffManager from "./components/StaffManager";
+import AccessImport from "./components/AccessImport";
 import IdentityPicker from "./components/IdentityPicker";
 import RoutePanel from "./components/RoutePanel";
 import ManualModal from "./components/ManualModal";
@@ -64,6 +65,7 @@ function MainScreen() {
   const [mineOnly, setMineOnly] = useState(false); // 自分の訪問先だけ表示
   const [detailTab, setDetailTab] = useState<"info" | "contacts" | "visits">("info");
   const [showStaff, setShowStaff] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [identity, setIdentityState] = useState<Identity | null>(() => getIdentity());
   // 起動時に本人が未選択なら選択を促す (スキップ可)
   const [showIdentity, setShowIdentity] = useState(() => getIdentity() === null);
@@ -575,6 +577,7 @@ function MainScreen() {
             [
               { icon: "👤", label: "担当者を変更", onClick: () => setShowIdentity(true) },
               { icon: "👥", label: "拠点・スタッフ名簿", onClick: () => setShowStaff(true) },
+              { icon: "📄", label: "入り方の資料(PDF)を取り込む", onClick: () => setShowImport(true) },
               { icon: "🕘", label: "削除・変更された記録", onClick: () => setShowHistory(true) },
             ],
             [
@@ -596,6 +599,7 @@ function MainScreen() {
         />
       )}
 
+      {showImport && <AccessImport facilities={facilities} onClose={() => setShowImport(false)} onImported={reload} />}
       {showStaff && (
         <StaffManager
           onClose={() => setShowStaff(false)}

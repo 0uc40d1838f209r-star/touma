@@ -23,6 +23,9 @@ export interface Store {
   createContact(data: NewContact): Promise<Contact>;
   updateContact(id: string, patch: Partial<NewContact>): Promise<Contact>;
   deleteContact(id: string): Promise<void>;
+  // 名刺の写真(担当者1人に1枚)。null で写真を外す
+  contactCardsReady(): Promise<boolean>;
+  setContactCard(contact: Contact, image: Blob | null): Promise<void>;
 
   listVisits(facilityId: string): Promise<Visit[]>;
   listAllVisits(): Promise<Visit[]>;

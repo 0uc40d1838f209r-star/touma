@@ -6,6 +6,7 @@ import { getIdentity } from "../lib/identity";
 import Donut from "./Donut";
 import HistoryPanel from "./HistoryPanel";
 import FacilityPhotos from "./FacilityPhotos";
+import ContactsTab from "./ContactsTab";
 import { useStations } from "../lib/stations";
 
 interface Props {
@@ -371,80 +372,6 @@ function ReferralSection({ facility, stations, onUpdate }: { facility: Facility;
           ＋ 紹介を記録
         </button>
       </div>
-    </div>
-  );
-}
-
-function ContactsTab({ facilityId, contacts, onChanged }: { facilityId: string; contacts: Contact[]; onChanged: () => void }) {
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const [role, setRole] = useState("");
-  const [phone, setPhone] = useState("");
-  const [note, setNote] = useState("");
-
-  const submit = async () => {
-    if (!name.trim()) return;
-    await store.createContact({ facility_id: facilityId, name: name.trim(), role, phone, note });
-    setName("");
-    setRole("");
-    setPhone("");
-    setNote("");
-    setAdding(false);
-    onChanged();
-  };
-
-  return (
-    <div className="space-y-3">
-      {contacts.length === 0 && !adding && (
-        <p className="text-sm text-gray-500">担当者はまだ登録されていません。</p>
-      )}
-      {contacts.map((c) => (
-        <div key={c.id} className="rounded-lg border border-gray-200 p-3">
-          <div className="flex items-start justify-between">
-            <div>
-              <div className="font-medium">{c.name}</div>
-              {c.role && <div className="text-xs text-gray-500">{c.role}</div>}
-            </div>
-            <button
-              onClick={async () => {
-                if (confirm(`担当者「${c.name}」を削除しますか?`)) {
-                  await store.deleteContact(c.id);
-                  onChanged();
-                }
-              }}
-              className="text-xs text-red-500"
-            >
-              削除
-            </button>
-          </div>
-          {c.phone && (
-            <a href={`tel:${c.phone}`} className="mt-1 block text-sm text-brand underline">
-              {c.phone}
-            </a>
-          )}
-          {c.note && <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{c.note}</p>}
-        </div>
-      ))}
-      {adding ? (
-        <div className="space-y-2 rounded-lg border border-brand-soft bg-brand-softer p-3">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="名前 *" className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm" />
-          <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="役職 (ケアマネ・連携室など)" className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm" />
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="電話番号" className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm" />
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="メモ" rows={2} className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm" />
-          <div className="flex gap-2">
-            <button onClick={submit} disabled={!name.trim()} className="flex-1 rounded bg-brand py-2 text-sm font-medium text-white disabled:opacity-40">
-              追加する
-            </button>
-            <button onClick={() => setAdding(false)} className="rounded border border-gray-300 px-3 py-2 text-sm">
-              キャンセル
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button onClick={() => setAdding(true)} className="w-full rounded-lg border-2 border-dashed border-gray-300 py-2.5 text-sm font-medium text-gray-500">
-          + 担当者を追加
-        </button>
-      )}
     </div>
   );
 }

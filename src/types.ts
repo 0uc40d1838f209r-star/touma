@@ -45,6 +45,8 @@ export interface Contact {
   role: string;
   phone: string;
   note: string;
+  card_path?: string; // 名刺の写真の置き場所 (空 = なし)
+  card_url?: string; // 名刺の表示用URL(保存はしない)
 }
 
 export type VisitOutcome = "greeting" | "consult" | "new_client" | "other";
@@ -108,7 +110,7 @@ export interface HistoryEntry {
 }
 
 export type NewFacility = Omit<Facility, "id" | "created_at" | "updated_at">;
-export type NewContact = Omit<Contact, "id">;
+export type NewContact = Omit<Contact, "id" | "card_path" | "card_url">;
 export type NewVisit = Omit<Visit, "id" | "created_at">;
 export type NewStaff = Omit<Staff, "id" | "created_at">;
 
